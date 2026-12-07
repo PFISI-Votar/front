@@ -35,6 +35,7 @@ type ComicioFormProps = {
   submitLabel: string
   onSubmit: (values: CreateComicioInput) => Promise<void>
   onCancel: () => void
+  renderExtraActions?: (getValues: () => CreateComicioInput) => React.ReactNode
 }
 
 const mapApiErrorsToForm = (
@@ -87,6 +88,7 @@ export const ComicioForm = ({
   submitLabel,
   onSubmit,
   onCancel,
+  renderExtraActions,
 }: ComicioFormProps) => {
   const form = useForm<CreateComicioInput>({
     resolver: zodResolver(createComicioSchema),
@@ -270,6 +272,7 @@ export const ComicioForm = ({
             <Check />
             {form.formState.isSubmitting ? 'Guardando…' : submitLabel}
           </Button>
+          {renderExtraActions?.(() => form.getValues())}
         </div>
       </form>
     </Form>
