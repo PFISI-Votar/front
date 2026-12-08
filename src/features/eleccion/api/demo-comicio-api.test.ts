@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { apiClient } from '@/lib/api-client'
 import {
+  avanzarComicioDemo,
   iniciarComicioDemo,
-  obtenerEstadoComicioDemo,
 } from '@/features/eleccion/api/demo-comicio-api'
 
 describe('demo-comicio-api', () => {
@@ -14,14 +14,15 @@ describe('demo-comicio-api', () => {
     const postSpy = vi.spyOn(apiClient, 'post').mockResolvedValue({
       data: {
         jobId: 'job-1',
-        status: 'PENDING',
-        stepIndex: 0,
+        status: 'RUNNING',
+        stepIndex: 3,
         totalSteps: 11,
-        stepLabel: 'En cola',
-        idEleccion: null,
+        stepLabel: 'Cargando listas…',
+        idEleccion: 10,
         logs: [],
         result: null,
         error: null,
+        stateToken: 'tok-1',
         createdAt: '2026-12-07T00:00:00.000Z',
         updatedAt: '2026-12-07T00:00:00.000Z',
       },
@@ -40,6 +41,7 @@ describe('demo-comicio-api', () => {
     })
 
     expect(res.jobId).toBe('job-1')
+    expect(res.stateToken).toBe('tok-1')
     expect(postSpy).toHaveBeenCalledOnce()
     const [url, body, config] = postSpy.mock.calls[0]
     expect(url).toBe('/elecciones/demo')
@@ -53,13 +55,16 @@ describe('demo-comicio-api', () => {
     expect(config).toEqual({ headers: { 'Content-Type': undefined } })
   })
 
-  it('consulta el estado del job por GET', async () => {
-    const getSpy = vi.spyOn(apiClient, 'get').mockResolvedValue({
-      data: { jobId: 'job-2', status: 'RUNNING' },
+  it('avanza la ejecución del job por POST con stateToken', async () => {
+    const postSpy = vi.spyOn(apiClient, 'post').mockResolvedValue({
+      data: { jobId: 'job-2', status: 'RUNNING', stateToken: 'token-3' },
     })
 
-    const res = await obtenerEstadoComicioDemo('job-2')
+    const res = await avanzarComicioDemo('token-2')
     expect(res.status).toBe('RUNNING')
-    expect(getSpy).toHaveBeenCalledWith('/elecciones/demo/job-2')
+    expect(res.stateToken).toBe('token-3')
+    expect(postSpy).toHaveBeenCalledWith('/elecciones/demo/avanzar', {
+      stateToken: 'token-2',
+    })
   })
 })

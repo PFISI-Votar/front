@@ -45,6 +45,7 @@ export type DemoComicioJobResponse = {
   logs: string[]
   result: DemoComicioResult | null
   error: string | null
+  stateToken?: string | null
   createdAt: string
   updatedAt: string
 }
@@ -111,11 +112,12 @@ export const iniciarComicioDemo = async (
   return data
 }
 
-export const obtenerEstadoComicioDemo = async (
-  jobId: string
+export const avanzarComicioDemo = async (
+  stateToken: string
 ): Promise<DemoComicioJobResponse> => {
-  const { data } = await apiClient.get<DemoComicioJobResponse>(
-    `/elecciones/demo/${jobId}`
+  const { data } = await apiClient.post<DemoComicioJobResponse>(
+    '/elecciones/demo/avanzar',
+    { stateToken }
   )
   return data
 }

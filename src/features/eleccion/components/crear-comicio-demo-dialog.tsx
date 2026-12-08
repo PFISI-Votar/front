@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import {
   AlertCircle,
@@ -28,15 +28,14 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
+  avanzarComicioDemo,
   iniciarComicioDemo,
-  obtenerEstadoComicioDemo,
   type DemoComicioJobResponse,
 } from '@/features/eleccion/api/demo-comicio-api'
 import type { CreateComicioInput } from '@/features/eleccion/data/schema'
 import { esArchivoPadronSoportado } from '@/features/padron/lib/parse-archivo-padron'
 
 const REGEX_DNI = /^\d{7,9}$/
-const POLL_INTERVAL_MS = 2000
 
 type DniRow = {
   id: string
@@ -84,6 +83,14 @@ export const CrearComicioDemoDialog = ({
   const [dniRows, setDniRows] = useState<DniRow[]>(() => [createDniRow()])
   const [submitting, setSubmitting] = useState(false)
   const [job, setJob] = useState<DemoComicioJobResponse | null>(null)
+  const mountedRef = useRef(true)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
 
   const isRunning =
     submitting || job?.status === 'PENDING' || job?.status === 'RUNNING'
@@ -117,30 +124,6 @@ export const CrearComicioDemoDialog = ({
       validDnis,
     }
   }, [dniRows])
-
-  useEffect(() => {
-    if (!open || !job) return
-    if (job.status !== 'PENDING' && job.status !== 'RUNNING') return
-
-    let cancelled = false
-    const timer = window.setInterval(async () => {
-      try {
-        const updated = await obtenerEstadoComicioDemo(job.jobId)
-        if (!cancelled) {
-          setJob(updated)
-        }
-      } catch (error) {
-        if (!cancelled) {
-          toast.error(getApiErrorMessage(error))
-        }
-      }
-    }, POLL_INTERVAL_MS)
-
-    return () => {
-      cancelled = true
-      window.clearInterval(timer)
-    }
-  }, [open, job])
 
   const handleOpenChange = (nextOpen: boolean) => {
     if (!nextOpen && isRunning) {
@@ -204,8 +187,9 @@ export const CrearComicioDemoDialog = ({
         new Date(initialValues.fechaInicio!).getTime()
 
     setSubmitting(true)
+    let current: DemoComicioJobResponse
     try {
-      const started = await iniciarComicioDemo({
+      current = await iniciarComicioDemo({
         archivo,
         nombre: initialValues.nombre,
         descripcion: initialValues.descripcion,
@@ -216,11 +200,64 @@ export const CrearComicioDemoDialog = ({
         metodosAutenticacion: initialValues.metodosAutenticacion,
         dnisExcluidos: dniValidation.validDnis,
       })
-      setJob(started)
+      if (!mountedRef.current) return
+      setJob(current)
     } catch (error) {
-      toast.error(getApiErrorMessage(error))
+      if (mountedRef.current) {
+        toast.error(getApiErrorMessage(error))
+      }
+      return
     } finally {
-      setSubmitting(false)
+      if (mountedRef.current) {
+        setSubmitting(false)
+      }
+    }
+
+    while (
+      mountedRef.current &&
+      (current.status === 'PENDING' || current.status === 'RUNNING') &&
+      current.stateToken
+    ) {
+      try {
+        const next = await avanzarComicioDemo(current.stateToken)
+        if (!mountedRef.current) return
+        const merged: DemoComicioJobResponse = {
+          ...next,
+          logs: [...current.logs, ...next.logs],
+        }
+        current = merged
+        setJob(merged)
+      } catch (stepError) {
+        if (!mountedRef.current) return
+        const message = getApiErrorMessage(stepError)
+        toast.error(message)
+        setJob({
+          ...current,
+          status: 'FAILED',
+          stepLabel: 'La creación del comicio de prueba falló.',
+          error: message,
+          stateToken: null,
+          logs: [...current.logs, `ERROR: ${message}`],
+        })
+        return
+      }
+    }
+
+    if (
+      mountedRef.current &&
+      (current.status === 'PENDING' || current.status === 'RUNNING')
+    ) {
+      const message =
+        'El servidor no devolvió un token de continuación para avanzar la creación del comicio.'
+      toast.error(message)
+      setJob({
+        ...current,
+        status: 'FAILED',
+        stepLabel: 'La creación del comicio de prueba falló.',
+        error: message,
+        stateToken: null,
+        logs: [...current.logs, `ERROR: ${message}`],
+      })
     }
   }
 
