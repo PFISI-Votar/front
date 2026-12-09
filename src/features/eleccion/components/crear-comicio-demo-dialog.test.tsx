@@ -2,8 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
 import { page, userEvent } from 'vitest/browser'
 import {
+  avanzarComicioDemo,
   iniciarComicioDemo,
-  obtenerEstadoComicioDemo,
   type DemoComicioJobResponse,
 } from '@/features/eleccion/api/demo-comicio-api'
 import { CrearComicioDemoDialog } from './crear-comicio-demo-dialog'
@@ -35,11 +35,11 @@ vi.mock('@tanstack/react-router', () => ({
 
 vi.mock('@/features/eleccion/api/demo-comicio-api', () => ({
   iniciarComicioDemo: vi.fn(),
-  obtenerEstadoComicioDemo: vi.fn(),
+  avanzarComicioDemo: vi.fn(),
 }))
 
 const mockIniciar = vi.mocked(iniciarComicioDemo)
-const mockObtenerEstado = vi.mocked(obtenerEstadoComicioDemo)
+const mockAvanzar = vi.mocked(avanzarComicioDemo)
 
 const completedJob: DemoComicioJobResponse = {
   jobId: '11111111-1111-1111-1111-111111111111',
@@ -48,7 +48,7 @@ const completedJob: DemoComicioJobResponse = {
   totalSteps: 11,
   stepLabel: 'Comicio de prueba creado y verificado.',
   idEleccion: 42,
-  logs: ['[1/11] Creando comicio en borrador…', '✓ Cómputo verificado'],
+  logs: ['✓ Cómputo verificado'],
   result: {
     idEleccion: 42,
     nombre: 'Elección Demo Centro de Estudiantes 2026',
@@ -79,6 +79,7 @@ const completedJob: DemoComicioJobResponse = {
     txHashesEjemplo: ['0xtx1'],
   },
   error: null,
+  stateToken: null,
   createdAt: '2026-12-07T12:00:00.000Z',
   updatedAt: '2026-12-07T12:01:00.000Z',
 }
@@ -88,7 +89,7 @@ describe('CrearComicioDemoDialog', () => {
     vi.clearAllMocks()
   })
 
-  it('requiere subir padrón CSV y valida los campos dinámicos de excepciones de DNI', async () => {
+  it('requiere subir padrón CSV, valida DNIs y avanza secuencialmente con stateToken', async () => {
     await render(
       <CrearComicioDemoDialog
         open={true}
@@ -129,11 +130,13 @@ describe('CrearComicioDemoDialog', () => {
     mockIniciar.mockResolvedValue({
       ...completedJob,
       status: 'RUNNING',
-      stepIndex: 2,
-      stepLabel: 'Creando categorías…',
+      stepIndex: 3,
+      stepLabel: 'Cargando listas, candidatos e imágenes electorales (1/4)…',
+      logs: ['[1/11] Creando comicio en borrador…'],
       result: null,
+      stateToken: 'state-tok-1',
     })
-    mockObtenerEstado.mockResolvedValue(completedJob)
+    mockAvanzar.mockResolvedValue(completedJob)
 
     await userEvent.click(startBtn)
 
@@ -143,6 +146,7 @@ describe('CrearComicioDemoDialog', () => {
       nombre: 'Demo UTN',
       dnisExcluidos: ['30111222', '30222333'],
     })
+    expect(mockAvanzar).toHaveBeenCalledWith('state-tok-1')
 
     await expect
       .element(page.getByText('Comicio de prueba creado y verificado'))
@@ -161,6 +165,7 @@ describe('CrearComicioDemoDialog', () => {
       stepLabel: 'La creación del comicio de prueba falló.',
       result: null,
       error: 'Saldo insuficiente en relayer',
+      stateToken: null,
     })
 
     await render(
@@ -193,5 +198,45 @@ describe('CrearComicioDemoDialog', () => {
     await expect
       .element(page.getByRole('button', { name: /Iniciar comicio de prueba/i }))
       .toBeInTheDocument()
+  })
+
+  it('transiciona a FAILED y permite cerrar/reintentar si avanzarComicioDemo falla', async () => {
+    mockIniciar.mockResolvedValue({
+      ...completedJob,
+      status: 'RUNNING',
+      stepIndex: 3,
+      stepLabel: 'Cargando listas…',
+      logs: ['[3/11] Importando padrón…'],
+      result: null,
+      stateToken: 'state-tok-err',
+    })
+    mockAvanzar.mockRejectedValue(new Error('Fallo de red'))
+
+    await render(
+      <CrearComicioDemoDialog
+        open={true}
+        onOpenChange={vi.fn()}
+        initialValues={{}}
+      />
+    )
+
+    const fileInput = page.getByLabelText(/Archivo del padrón electoral/i)
+    const csv = new File(['dni\n30111222\n'], 'padron.csv', {
+      type: 'text/csv',
+    })
+    await userEvent.upload(fileInput, csv)
+    await userEvent.click(
+      page.getByRole('button', { name: /Iniciar comicio de prueba/i })
+    )
+
+    await expect
+      .element(page.getByText('No se pudo completar el comicio de prueba'))
+      .toBeInTheDocument()
+    await expect
+      .element(page.getByRole('button', { name: /Intentar nuevamente/i }))
+      .toBeEnabled()
+    await expect
+      .element(page.getByRole('button', { name: /Cerrar/i }))
+      .toBeEnabled()
   })
 })
